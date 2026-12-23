@@ -12,8 +12,9 @@ import argparse
 import numpy as np
 
 from least_squares import (add_common_arguments, fit_linear, format_equation, load_and_fit,
-                           print_html, print_report)
-from plot_3d import html_path, save_surface_plot
+                           print_page, print_report, source_name)
+from plot_3d import save_surface_plot
+from report import Section, report_path, save_report
 
 MAX_DEGREE = 4
 
@@ -67,11 +68,17 @@ def main(argv=None):
     title = f"R² = {fit.r_squared:.4f}"
     if len(names) <= 5:
         title = f"{equation}    {title}"
-    save_surface_plot(data, lambda xy: fit.predict(term_values(xy, terms)), title, columns,
-                      output, label="Least-squares surface")
-    print_report(fit, equation, skipped, output,
-                 names=[f"{name} 的系数" for name in names] + ["常数项"])
-    print_html(html_path(output))
+    labels = [f"{name} 的系数" for name in names] + ["常数项"]
+
+    def predict(xy):
+        return fit.predict(term_values(xy, terms))
+
+    figure = save_surface_plot(data, predict, title, columns, output,
+                               label="Least-squares surface", name="拟合曲面")
+    save_report(output, source_name(args), figure, data, columns, skipped,
+                [Section(equation, labels, fit, 2, predict(data[:, :2]))])
+    print_report(fit, equation, skipped, output, names=labels)
+    print_page(report_path(output))
 
 
 if __name__ == "__main__":

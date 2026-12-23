@@ -1,4 +1,4 @@
-"""三维图共用的部分：每次保存一张 PNG 和一个可以用鼠标转动的网页（HTML）。"""
+"""三维图共用的部分：保存 PNG，并返回网页里用的可转动的图。"""
 
 import matplotlib
 
@@ -8,6 +8,7 @@ import numpy as np
 import plotly.graph_objects as go
 
 from least_squares import fit_linear, plot_fonts
+from report import BLUE, DATA_NAME, ORANGE, hover_text
 
 MANY_POINTS = 150
 
@@ -34,13 +35,8 @@ def _finish(fig, ax, title, columns, path):
     plt.close(fig)
 
 
-def html_path(path):
-    """网页和图片放在一起，只是后缀不同。"""
-    return path.with_suffix(".html")
-
-
-def _save_html(shape, data, fitted, title, columns, path, azimuth):
-    """保存可转动的网页。plotly 的代码也写进文件里，没有网络也能打开。"""
+def _interactive(shape, data, fitted, columns, azimuth):
+    """网页里用的可转动的图。"""
     many = len(data) > MANY_POINTS
     traces = [shape]
     if not many:
@@ -48,34 +44,24 @@ def _save_html(shape, data, fitted, title, columns, path, azimuth):
         gaps = np.full(len(data), None)
         segments = [np.column_stack([fitted[:, i], data[:, i], gaps]).ravel() for i in range(3)]
         traces.append(go.Scatter3d(
-            x=segments[0], y=segments[1], z=segments[2], mode="lines", name="Residual",
+            x=segments[0], y=segments[1], z=segments[2], mode="lines", name="残差",
             line={"color": "#666666", "width": 3}, hoverinfo="skip",
         ))
     x, y, z = data.T
-    hover = "<br>".join(f"{name}: %{{{axis}}}" for name, axis in zip(columns, "xyz"))
     traces.append(go.Scatter3d(
-        x=x, y=y, z=z, mode="markers", name="Data",
-        marker={"color": "#257de0", "size": 2.5 if many else 5},
-        hovertemplate=hover + "<extra></extra>",
+        x=x, y=y, z=z, mode="markers", name=DATA_NAME,
+        marker={"color": BLUE, "size": 2.5 if many else 5},
+        hovertemplate=hover_text(columns),
     ))
     angle = np.radians(azimuth)
     fig = go.Figure(traces)
-    fig.update_layout(
-        title={"text": title.replace("\n", "<br>"), "x": 0.5},
-        template="plotly_white",
-        font={"family": "Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif"},
-        scene={
-            "xaxis_title": columns[0], "yaxis_title": columns[1], "zaxis_title": columns[2],
-            "aspectmode": "cube",
-            "camera": {"eye": {"x": 2.0 * np.cos(angle), "y": 2.0 * np.sin(angle), "z": 0.9},
-                       "center": {"x": 0, "y": 0, "z": -0.15}},
-        },
-        legend={"x": 0, "y": 1},
-        margin={"l": 0, "r": 0, "b": 0, "t": 80},
-    )
-    # 去掉工具栏里的“Share chart”，免得误点后把数据上传到 plotly 的网站
-    fig.write_html(html_path(path), include_plotlyjs=True,
-                   config={"displaylogo": False, "modeBarButtonsToRemove": ["sendChartToCloud"]})
+    fig.update_layout(scene={
+        "xaxis_title": columns[0], "yaxis_title": columns[1], "zaxis_title": columns[2],
+        "aspectmode": "cube",
+        "camera": {"eye": {"x": 2.0 * np.cos(angle), "y": 2.0 * np.sin(angle), "z": 0.9},
+                   "center": {"x": 0, "y": 0, "z": -0.15}},
+    })
+    return fig
 
 
 def _new_axes():
@@ -83,8 +69,8 @@ def _new_axes():
     return fig, fig.add_subplot(projection="3d", computed_zorder=False)
 
 
-def save_surface_plot(data, predict, title, columns, path, label):
-    """画出数据点和平面或曲面。predict 由每行一个 (x, y) 的数组算出 z。"""
+def save_surface_plot(data, predict, title, columns, path, label, name):
+    """画出数据点和平面或曲面，label 和 name 是图片和网页里的图例。predict 由每行一个 (x, y) 的数组算出 z。"""
     x, y, z = data.T
     grid_x, grid_y = np.meshgrid(np.linspace(x.min(), x.max(), 40),
                                  np.linspace(y.min(), y.max(), 40))
@@ -106,27 +92,27 @@ def save_surface_plot(data, predict, title, columns, path, label):
         _finish(fig, ax, title, columns, path)
 
     shape = go.Surface(
-        x=grid_x, y=grid_y, z=grid_z, name=label, showlegend=True, showscale=False,
-        colorscale=[[0, "#f47230"], [1, "#f47230"]], opacity=0.6,
+        x=grid_x, y=grid_y, z=grid_z, name=name, showlegend=True, showscale=False,
+        colorscale=[[0, ORANGE], [1, ORANGE]], opacity=0.6,
         hovertemplate="x: %{x:.4g}<br>y: %{y:.4g}<br>z: %{z:.4g}<extra></extra>",
     )
-    _save_html(shape, data, fitted, title, columns, path, azimuth)
+    return _interactive(shape, data, fitted, columns, azimuth)
 
 
 def save_line_plot(data, predict, title, columns, path):
     """画出数据点和空间直线。predict 由 x 算出直线上的 (x, y, z)。"""
     x = data[:, 0]
     ends = predict(np.array([x.min(), x.max()]))
-    label = "Least-squares line"
     with plt.rc_context({"font.family": plot_fonts()}):
         fig, ax = _new_axes()
-        ax.plot(*ends.T, color="#f47230", linewidth=2.5, label=label, zorder=2.5)
+        ax.plot(*ends.T, color="#f47230", linewidth=2.5,
+                label="Least-squares line", zorder=2.5)
         _draw_points(ax, data, predict(x))
         ax.view_init(elev=22, azim=-60)
         _finish(fig, ax, title, columns, path)
 
     shape = go.Scatter3d(
-        x=ends[:, 0], y=ends[:, 1], z=ends[:, 2], mode="lines", name=label,
-        line={"color": "#f47230", "width": 8}, hoverinfo="skip",
+        x=ends[:, 0], y=ends[:, 1], z=ends[:, 2], mode="lines", name="拟合直线",
+        line={"color": ORANGE, "width": 8}, hoverinfo="skip",
     )
-    _save_html(shape, data, predict(x), title, columns, path, azimuth=-60)
+    return _interactive(shape, data, predict(x), columns, azimuth=-60)
