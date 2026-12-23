@@ -1,4 +1,4 @@
-"""直线和平面拟合共用的部分：读取 Excel、最小二乘计算、打印结果。"""
+"""直线、平面和曲线拟合共用的部分：读取 Excel、最小二乘计算、打印结果。"""
 
 import sys
 from pathlib import Path
@@ -9,6 +9,11 @@ import pandas as pd
 from scipy import stats
 
 CONFIDENCE = 0.95
+
+
+def t_value(dof):
+    """把标准误差换算成 95% 置信区间半宽的倍数（t 分布）。"""
+    return float(stats.t.ppf((1 + CONFIDENCE) / 2, dof)) if dof > 0 else float("nan")
 
 
 class LinearFit(NamedTuple):
@@ -26,8 +31,15 @@ class LinearFit(NamedTuple):
 
     @property
     def t_value(self):
-        """把标准误差换算成 95% 置信区间半宽的倍数（t 分布）。"""
-        return float(stats.t.ppf((1 + CONFIDENCE) / 2, self.dof)) if self.dof > 0 else float("nan")
+        return t_value(self.dof)
+
+    @property
+    def params(self):
+        return np.array([*self.slopes, self.intercept])
+
+    @property
+    def errors(self):
+        return np.array([*self.slope_errors, self.intercept_error])
 
     def predict(self, x):
         return np.asarray(x, dtype=float) @ self.slopes + self.intercept
@@ -110,23 +122,23 @@ def fit_linear(x, y):
     )
 
 
+def signed(value):
+    """写成方程中间的一项，比如 "+ 3" 或 "- 3"。"""
+    return f"{'-' if value < 0 else '+'} {abs(value):.4g}"
+
+
 def format_equation(fit, result, variables):
-    text = f"{result} ="
-    for i, (slope, name) in enumerate(zip(fit.slopes, variables)):
-        if i == 0:
-            text += f" {slope:.4g}{name}"
-        else:
-            text += f" {'-' if slope < 0 else '+'} {abs(slope):.4g}{name}"
-    return text + f" {'-' if fit.intercept < 0 else '+'} {abs(fit.intercept):.4g}"
+    text = f"{result} = {fit.slopes[0]:.4g}{variables[0]}"
+    for slope, name in zip(fit.slopes[1:], variables[1:]):
+        text += f" {signed(slope)}{name}"
+    return f"{text} {signed(fit.intercept)}"
 
 
 def print_report(fit, equation, skipped, output):
-    count = fit.dof + len(fit.slopes) + 1
+    count = fit.dof + len(fit.params)
     print(f"数据点：{count} 个" + (f"（跳过 {skipped} 行无效数据）" if skipped else ""))
     print(f"方程：  {equation}")
-    values = [*fit.slopes, fit.intercept]
-    errors = [*fit.slope_errors, fit.intercept_error]
-    for name, value, error in zip("abc", values, errors):
+    for name, value, error in zip("abcdefg", fit.params, fit.errors):
         if fit.dof > 0:
             half = fit.t_value * error
             print(f"  {name} = {value:.4g} ± {error:.2g}"
@@ -158,11 +170,11 @@ def add_common_arguments(parser):
     parser.add_argument("--output", type=Path, help="图片路径，默认是 <Excel 文件名>_fit.png")
 
 
-def load_and_fit(args, names):
+def load_and_fit(args, names, fit_function=fit_linear):
     """读取数据并拟合，最后一列是因变量。出错时打印原因并退出。"""
     try:
         data, columns, skipped = read_columns(args.excel, names, args.sheet)
-        fit = fit_linear(data[:, :-1], data[:, -1])
+        fit = fit_function(data[:, :-1], data[:, -1])
     except (OSError, ValueError) as error:
         sys.exit(f"错误：{error}")
     output = args.output or args.excel.with_name(f"{args.excel.stem}_fit.png")
