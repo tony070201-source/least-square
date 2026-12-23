@@ -1,0 +1,169 @@
+"""直线和平面拟合共用的部分：读取 Excel、最小二乘计算、打印结果。"""
+
+import sys
+from pathlib import Path
+from typing import NamedTuple
+
+import numpy as np
+import pandas as pd
+from scipy import stats
+
+CONFIDENCE = 0.95
+
+
+class LinearFit(NamedTuple):
+    """y = slopes[0]*x1 + slopes[1]*x2 + ... + intercept 的拟合结果。"""
+
+    slopes: np.ndarray
+    intercept: float
+    slope_errors: np.ndarray  # 各斜率的标准误差
+    intercept_error: float  # 截距的标准误差
+    residual_std: float  # 残差标准差 s
+    r_squared: float
+    dof: int  # 自由度 = 数据点数 - 参数个数
+    x_mean: np.ndarray
+    slope_cov: np.ndarray  # 斜率的协方差矩阵
+
+    @property
+    def t_value(self):
+        """把标准误差换算成 95% 置信区间半宽的倍数（t 分布）。"""
+        return float(stats.t.ppf((1 + CONFIDENCE) / 2, self.dof)) if self.dof > 0 else float("nan")
+
+    def predict(self, x):
+        return np.asarray(x, dtype=float) @ self.slopes + self.intercept
+
+    def mean_error(self, x):
+        """拟合值在 x 处的标准误差，用来画置信带。"""
+        d = np.asarray(x, dtype=float) - self.x_mean
+        n = self.dof + len(self.slopes) + 1
+        return np.sqrt(self.residual_std**2 / n + np.sum((d @ self.slope_cov) * d, axis=1))
+
+
+def read_columns(path, names, sheet=0):
+    """读取 Excel 的几列数据，返回 (每行一个数据点的数组, 列名, 跳过的行数)。
+
+    第一行是列名。names 里的 None 表示用表格中相同位置的列。
+    有空格子或非数字的行会被跳过。
+    """
+    table = pd.read_excel(path, sheet_name=sheet)
+    if table.shape[1] < len(names):
+        raise ValueError(f"表格至少需要 {len(names)} 列数据")
+    columns = [table.columns[i] if name is None else name for i, name in enumerate(names)]
+    for col in columns:
+        if col not in table.columns:
+            available = "、".join(map(str, table.columns))
+            raise ValueError(f"找不到列“{col}”，表格里有：{available}")
+    if len(set(columns)) < len(columns):
+        raise ValueError("同一列被用了两次，请用参数指定不同的列")
+
+    data = np.column_stack(
+        [pd.to_numeric(table[col], errors="coerce").to_numpy(dtype=float) for col in columns]
+    )
+    valid = np.isfinite(data).all(axis=1)
+    return data[valid], [str(col) for col in columns], int((~valid).sum())
+
+
+def fit_linear(x, y):
+    """求使误差平方和最小的斜率和截距，并估计它们的不确定度。
+
+    x 每行一个数据点、每列一个自变量。不确定度假设误差只在 y 上，
+    各点误差互相独立、大小相近，并且大致服从正态分布。
+    """
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+    n, k = x.shape
+    if y.shape != (n,):
+        raise ValueError("自变量和因变量的数据个数必须相同")
+    if n < k + 1:
+        raise ValueError(f"至少需要 {k + 1} 个有效的数据点")
+
+    x_mean = x.mean(axis=0)
+    dx = x - x_mean
+    dy = y - y.mean()
+    # 先把各列缩放到相近大小，避免单位差别太大影响计算精度
+    scale = np.linalg.norm(dx, axis=0)
+    if np.any(np.ptp(x, axis=0) == 0) or np.linalg.matrix_rank(dx / scale) < k:
+        raise ValueError(
+            "所有 x 都相同，无法拟合直线" if k == 1 else "数据点的 x、y 都在同一条直线上，无法确定平面"
+        )
+    inverse = np.linalg.pinv(dx / scale) / scale[:, None]
+    slopes = inverse @ dy
+    intercept = y.mean() - x_mean @ slopes
+
+    residual = np.sum((dy - dx @ slopes) ** 2)
+    total = np.sum(dy**2)
+    dof = n - k - 1
+    # 点数刚好等于参数个数时，没有多余的数据来估计误差
+    variance = residual / dof if dof > 0 else float("nan")
+    slope_cov = variance * (inverse @ inverse.T)
+    return LinearFit(
+        slopes=slopes,
+        intercept=float(intercept),
+        slope_errors=np.sqrt(np.diag(slope_cov)),
+        intercept_error=float(np.sqrt(variance / n + x_mean @ slope_cov @ x_mean)),
+        residual_std=float(np.sqrt(variance)),
+        # 因变量全部相同时 R² 没有定义
+        r_squared=float(1 - residual / total) if total > 0 else float("nan"),
+        dof=dof,
+        x_mean=x_mean,
+        slope_cov=slope_cov,
+    )
+
+
+def format_equation(fit, result, variables):
+    text = f"{result} ="
+    for i, (slope, name) in enumerate(zip(fit.slopes, variables)):
+        if i == 0:
+            text += f" {slope:.4g}{name}"
+        else:
+            text += f" {'-' if slope < 0 else '+'} {abs(slope):.4g}{name}"
+    return text + f" {'-' if fit.intercept < 0 else '+'} {abs(fit.intercept):.4g}"
+
+
+def print_report(fit, equation, skipped, output):
+    count = fit.dof + len(fit.slopes) + 1
+    print(f"数据点：{count} 个" + (f"（跳过 {skipped} 行无效数据）" if skipped else ""))
+    print(f"方程：  {equation}")
+    values = [*fit.slopes, fit.intercept]
+    errors = [*fit.slope_errors, fit.intercept_error]
+    for name, value, error in zip("abc", values, errors):
+        if fit.dof > 0:
+            half = fit.t_value * error
+            print(f"  {name} = {value:.4g} ± {error:.2g}"
+                  f"    95% 置信区间 [{value - half:.4g}, {value + half:.4g}]")
+        else:
+            print(f"  {name} = {value:.4g}")
+    if fit.dof > 0:
+        print("  （± 后面是标准误差）")
+        print(f"残差标准差：{fit.residual_std:.4g}")
+    else:
+        print("  数据点太少，无法估计不确定度")
+    print(f"R²：    {fit.r_squared:.4f}")
+    print(f"图片：  {output}")
+
+
+def plot_fonts():
+    """选用电脑上已有的中文字体，让中文列名能正常显示。"""
+    from matplotlib import font_manager
+
+    installed = {font.name for font in font_manager.fontManager.ttflist}
+    chinese = ["Microsoft YaHei", "SimHei", "PingFang SC", "Hiragino Sans GB",
+               "Noto Sans CJK SC", "WenQuanYi Zen Hei"]
+    return ["DejaVu Sans"] + [name for name in chinese if name in installed]
+
+
+def add_common_arguments(parser):
+    parser.add_argument("excel", type=Path, help="Excel 文件（.xlsx）")
+    parser.add_argument("--sheet", default=0, help="工作表名称，默认第一个")
+    parser.add_argument("--output", type=Path, help="图片路径，默认是 <Excel 文件名>_fit.png")
+
+
+def load_and_fit(args, names):
+    """读取数据并拟合，最后一列是因变量。出错时打印原因并退出。"""
+    try:
+        data, columns, skipped = read_columns(args.excel, names, args.sheet)
+        fit = fit_linear(data[:, :-1], data[:, -1])
+    except (OSError, ValueError) as error:
+        sys.exit(f"错误：{error}")
+    output = args.output or args.excel.with_name(f"{args.excel.stem}_fit.png")
+    return data, columns, skipped, fit, output
