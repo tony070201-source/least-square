@@ -95,9 +95,11 @@ def fit_linear(x, y):
     # 先把各列缩放到相近大小，避免单位差别太大影响计算精度
     scale = np.linalg.norm(dx, axis=0)
     if np.any(np.ptp(x, axis=0) == 0) or np.linalg.matrix_rank(dx / scale) < k:
-        raise ValueError(
-            "所有 x 都相同，无法拟合直线" if k == 1 else "数据点的 x、y 都在同一条直线上，无法确定平面"
-        )
+        if k == 1:
+            raise ValueError("所有 x 都相同，无法拟合直线")
+        if k == 2:
+            raise ValueError("数据点的 x、y 都在同一条直线上，无法确定平面")
+        raise ValueError("这些数据无法确定全部参数，请降低次数")
     inverse = np.linalg.pinv(dx / scale) / scale[:, None]
     slopes = inverse @ dy
     intercept = y.mean() - x_mean @ slopes
@@ -146,11 +148,15 @@ def _print_safely(text):
     print(text)
 
 
-def print_report(fit, equation, skipped, output):
+def print_count(fit, skipped):
     count = fit.dof + len(fit.params)
     _print_safely(f"数据点：{count} 个" + (f"（跳过 {skipped} 行无效数据）" if skipped else ""))
+
+
+def print_fit(fit, equation, names="abcdefg"):
+    """打印方程、各参数的不确定度和 R²。"""
     _print_safely(f"方程：  {equation}")
-    for name, value, error in zip("abcdefg", fit.params, fit.errors):
+    for name, value, error in zip(names, fit.params, fit.errors):
         if fit.dof > 0:
             half = fit.t_value * error
             _print_safely(f"  {name} = {value:.4g} ± {error:.2g}"
@@ -163,7 +169,16 @@ def print_report(fit, equation, skipped, output):
     else:
         _print_safely("  数据点太少，无法估计不确定度")
     _print_safely(f"R²：    {fit.r_squared:.4f}")
+
+
+def print_image(output):
     _print_safely(f"图片：  {output}")
+
+
+def print_report(fit, equation, skipped, output, names="abcdefg"):
+    print_count(fit, skipped)
+    print_fit(fit, equation, names)
+    print_image(output)
 
 
 def plot_fonts():
@@ -182,11 +197,16 @@ def add_common_arguments(parser):
     parser.add_argument("--output", type=Path, help="图片路径，默认是 <Excel 文件名>_fit.png")
 
 
-def load_and_fit(args, names, fit_function=fit_linear):
-    """读取数据并拟合，最后一列是因变量。出错时打印原因并退出。"""
+def fit_last_column(data):
+    """最后一列是因变量，前面各列是自变量。"""
+    return fit_linear(data[:, :-1], data[:, -1])
+
+
+def load_and_fit(args, names, fit_function=fit_last_column):
+    """读取数据并拟合。出错时打印原因并退出。"""
     try:
         data, columns, skipped = read_columns(args.excel, names, args.sheet)
-        fit = fit_function(data[:, :-1], data[:, -1])
+        fit = fit_function(data)
     except (OSError, ValueError) as error:
         sys.exit(f"错误：{error}")
     output = args.output or args.excel.with_name(f"{args.excel.stem}_fit.png")

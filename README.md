@@ -10,6 +10,12 @@ pip install -r requirements.txt
 
 ## 使用
 
+| | 二维（两列数据） | 三维（三列数据） |
+|---|---|---|
+| **直线** | `fit_line.py` | `fit_line_3d.py` |
+| **平面** | | `fit_plane.py` |
+| **曲线 / 曲面** | `fit_curve.py` | `fit_surface.py` |
+
 二维数据拟合直线 y = ax + b：
 
 ```
@@ -36,6 +42,18 @@ python fit_curve.py examples/curve_exp.xlsx --model exp
 | `power` | 幂函数 y = a·x^b | 要求 x > 0 |
 | `log` | 对数 y = a·ln(x) + b | 要求 x > 0 |
 
+三维数据拟合空间直线 y = ax + b、z = cx + d：
+
+```
+python fit_line_3d.py examples/line_3d.xlsx
+```
+
+三维数据拟合多项式曲面，用 `--degree-x` 和 `--degree-y` 指定 x、y 的最高次数（1 到 4，默认 2）：
+
+```
+python fit_surface.py examples/surface_3d.xlsx
+```
+
 程序会打印方程、每个参数的不确定度和 R²，并在 Excel 文件旁边保存一张图。
 
 Excel 第一行写列名，下面写数据。默认按顺序用前两列（x、y）或前三列（x、y、z），也可以自己指定：
@@ -45,14 +63,28 @@ python fit_line.py 数据.xlsx --x 温度 --y 长度 --sheet Sheet1
 python fit_plane.py 数据.xlsx --x 温度 --y 压力 --z 体积
 ```
 
-`examples/` 里是模拟数据：在下面这些方程上加了随机误差。
+`examples/calgary_airport.xlsx` 是真实数据，见下面一节。`examples/` 里的其他文件是模拟数据：在下面这些方程上加了随机误差。
 
 | 文件 | 方程 | 误差的标准差 |
 |---|---|---|
 | `line_2d.xlsx` | y = 2x + 1 | 1 |
 | `plane_3d.xlsx` | z = 1.5x − 0.8y + 5 | 1 |
+| `line_3d.xlsx` | y = 1.5x + 2，z = −0.8x + 10 | 1 |
+| `surface_3d.xlsx` | z = 0.5x² − 0.4xy + 0.3y² + x + 2 | 1 |
 | `curve_poly.xlsx` | y = 0.5x² − 3x + 4 | 1 |
 | `curve_exp.xlsx` | y = 2·e^(0.3x) | 1 |
+
+## 真实数据：卡尔加里国际机场的气温和降水
+
+```
+python fit_line.py examples/calgary_airport.xlsx --sheet 逐年气温 --output line.png
+python fit_line_3d.py examples/calgary_airport.xlsx --sheet 逐年高低温 --output line_3d.png
+python fit_plane.py examples/calgary_airport.xlsx --sheet 夏季 --output plane.png
+python fit_curve.py examples/calgary_airport.xlsx --sheet 月平均 --degree 4 --output curve.png
+python fit_surface.py examples/calgary_airport.xlsx --sheet 逐月气温 --degree-x 4 --degree-y 1 --output surface.png
+```
+
+数据整理自 NOAA 的 [GHCN-Daily](https://www.ncei.noaa.gov/products/land-based-station/global-historical-climatology-network-daily)，原始观测来自加拿大环境与气候变化部。机场在 2012 年换过气象站，数据做了校正，具体做法写在 Excel 的“说明”表里。
 
 ## 原理
 
@@ -85,6 +117,7 @@ R² 越接近 1，拟合结果和数据越吻合。但多项式次数越高，R�
 - [x] 第一步：二维数据拟合直线
 - [x] 第二步：三维数据拟合平面，加上不确定度
 - [x] 第三步：曲线拟合（多项式、指数、幂函数、对数）
+- [x] 第四步：三维直线和三维曲面
 
 ## 测试
 
