@@ -70,5 +70,3 @@ def test_commands(tmp_path, capsys, module, expected):
     module.main([str(path)])
     assert expected in capsys.readouterr().out
     assert (tmp_path / "data_fit.png").exists()
-    html = (tmp_path / "data_fit.html").read_text(encoding="utf-8")
-    assert "Least-squares" in html and "<script src=" not in html  # 没有网络也能打开

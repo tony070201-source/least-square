@@ -18,8 +18,9 @@ import numpy as np
 from scipy.optimize import curve_fit
 
 from fit_line import save_plot
-from least_squares import (add_common_arguments, load_and_fit, print_report, signed,
-                           t_value)
+from least_squares import (add_common_arguments, load_and_fit, print_page, print_report,
+                           signed, source_name, t_value)
+from report import Section, report_path, save_report
 
 MODELS = ("poly", "exp", "power", "log")
 MAX_DEGREE = 6
@@ -180,8 +181,12 @@ def main(argv=None):
         lambda data: fit_curve(*data.T, args.model, args.degree),
     )
     equation = format_curve(fit.params, args.model)
-    save_plot(data, fit, equation, columns, output, label="Least-squares curve")
+    figure = save_plot(data, fit, equation, columns, output,
+                       label="Least-squares curve", name="拟合曲线")
+    save_report(output, source_name(args), figure, data, columns, skipped,
+                [Section(equation, "abcdefg", fit, 1, fit.predict(data[:, 0]))])
     print_report(fit, equation, skipped, output)
+    print_page(report_path(output))
 
 
 if __name__ == "__main__":

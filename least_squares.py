@@ -175,8 +175,8 @@ def print_image(output):
     _print_safely(f"图片：  {output}")
 
 
-def print_html(path):
-    _print_safely(f"可转动的图：{path}（双击用浏览器打开）")
+def print_page(path):
+    _print_safely(f"网页：  {path}（双击打开，左边看数字，右边看图）")
 
 
 def print_report(fit, equation, skipped, output, names="abcdefg"):
@@ -204,6 +204,11 @@ def add_common_arguments(parser):
 def fit_last_column(data):
     """最后一列是因变量，前面各列是自变量。"""
     return fit_linear(data[:, :-1], data[:, -1])
+
+
+def source_name(args):
+    """网页标题：文件名，指定了工作表时加上工作表名。"""
+    return args.excel.name + (f" · {args.sheet}" if args.sheet else "")
 
 
 def load_and_fit(args, names, fit_function=fit_last_column):

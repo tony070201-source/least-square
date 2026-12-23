@@ -13,8 +13,9 @@ import argparse
 import numpy as np
 
 from least_squares import (add_common_arguments, fit_linear, format_equation, load_and_fit,
-                           print_count, print_fit, print_html, print_image)
-from plot_3d import html_path, save_line_plot
+                           print_count, print_fit, print_image, print_page, source_name)
+from plot_3d import save_line_plot
+from report import Section, report_path, save_report
 
 
 def fit_line_3d(data):
@@ -42,12 +43,16 @@ def main(argv=None):
     equation_z = format_equation(fit_z, "z", ["x"])
     title = (f"{equation_y}    R² = {fit_y.r_squared:.4f}\n"
              f"{equation_z}    R² = {fit_z.r_squared:.4f}")
-    save_line_plot(data, predict, title, columns, output)
+    figure = save_line_plot(data, predict, title, columns, output)
+    x = data[:, :1]
+    save_report(output, source_name(args), figure, data, columns, skipped,
+                [Section(equation_y, "ab", fit_y, 1, fit_y.predict(x)),
+                 Section(equation_z, "cd", fit_z, 2, fit_z.predict(x))])
     print_count(fit_y, skipped)
     print_fit(fit_y, equation_y, "ab")
     print_fit(fit_z, equation_z, "cd")
     print_image(output)
-    print_html(html_path(output))
+    print_page(report_path(output))
 
 
 if __name__ == "__main__":
