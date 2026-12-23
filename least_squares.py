@@ -134,24 +134,36 @@ def format_equation(fit, result, variables):
     return f"{text} {signed(fit.intercept)}"
 
 
+def _print_safely(text):
+    """中文 Windows 把输出存成文件时用 GBK 编码，写不出“²”这类上标，改写成 ^2。"""
+    encoding = sys.stdout.encoding or "utf-8"
+    try:
+        text.encode(encoding)
+    except UnicodeEncodeError:
+        for digit, superscript in enumerate("²³⁴⁵⁶", start=2):
+            text = text.replace(superscript, f"^{digit}")
+        text = text.encode(encoding, errors="replace").decode(encoding)
+    print(text)
+
+
 def print_report(fit, equation, skipped, output):
     count = fit.dof + len(fit.params)
-    print(f"数据点：{count} 个" + (f"（跳过 {skipped} 行无效数据）" if skipped else ""))
-    print(f"方程：  {equation}")
+    _print_safely(f"数据点：{count} 个" + (f"（跳过 {skipped} 行无效数据）" if skipped else ""))
+    _print_safely(f"方程：  {equation}")
     for name, value, error in zip("abcdefg", fit.params, fit.errors):
         if fit.dof > 0:
             half = fit.t_value * error
-            print(f"  {name} = {value:.4g} ± {error:.2g}"
-                  f"    95% 置信区间 [{value - half:.4g}, {value + half:.4g}]")
+            _print_safely(f"  {name} = {value:.4g} ± {error:.2g}"
+                          f"    95% 置信区间 [{value - half:.4g}, {value + half:.4g}]")
         else:
-            print(f"  {name} = {value:.4g}")
+            _print_safely(f"  {name} = {value:.4g}")
     if fit.dof > 0:
-        print("  （± 后面是标准误差）")
-        print(f"残差标准差：{fit.residual_std:.4g}")
+        _print_safely("  （± 后面是标准误差）")
+        _print_safely(f"残差标准差：{fit.residual_std:.4g}")
     else:
-        print("  数据点太少，无法估计不确定度")
-    print(f"R²：    {fit.r_squared:.4f}")
-    print(f"图片：  {output}")
+        _print_safely("  数据点太少，无法估计不确定度")
+    _print_safely(f"R²：    {fit.r_squared:.4f}")
+    _print_safely(f"图片：  {output}")
 
 
 def plot_fonts():
