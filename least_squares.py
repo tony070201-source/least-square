@@ -175,6 +175,10 @@ def print_image(output):
     _print_safely(f"图片：  {output}")
 
 
+def print_html(path):
+    _print_safely(f"可转动的图：{path}（双击用浏览器打开）")
+
+
 def print_report(fit, equation, skipped, output, names="abcdefg"):
     print_count(fit, skipped)
     print_fit(fit, equation, names)

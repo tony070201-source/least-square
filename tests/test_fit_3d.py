@@ -7,6 +7,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
 import fit_line_3d
+import fit_plane
 import fit_surface as surfaces
 from fit_surface import fit_surface, surface_terms, term_name, term_values
 from least_squares import fit_linear
@@ -61,7 +62,7 @@ def test_line_3d_recovers_line():
 
 
 @pytest.mark.parametrize("module, expected", [
-    (fit_line_3d, "d = "), (surfaces, "常数项 = "),
+    (fit_line_3d, "d = "), (fit_plane, "c = "), (surfaces, "常数项 = "),
 ])
 def test_commands(tmp_path, capsys, module, expected):
     path = tmp_path / "data.xlsx"
@@ -69,3 +70,5 @@ def test_commands(tmp_path, capsys, module, expected):
     module.main([str(path)])
     assert expected in capsys.readouterr().out
     assert (tmp_path / "data_fit.png").exists()
+    html = (tmp_path / "data_fit.html").read_text(encoding="utf-8")
+    assert "Least-squares" in html and "<script src=" not in html  # 没有网络也能打开
