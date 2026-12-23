@@ -177,7 +177,7 @@ def main(argv=None):
 
     data, columns, skipped, fit, output = load_and_fit(
         args, [args.x, args.y],
-        lambda x, y: fit_curve(x[:, 0], y, args.model, args.degree),
+        lambda data: fit_curve(*data.T, args.model, args.degree),
     )
     equation = format_curve(fit.params, args.model)
     save_plot(data, fit, equation, columns, output, label="Least-squares curve")
