@@ -7,8 +7,8 @@
 
 import argparse
 
-from least_squares import add_common_arguments, format_equation, load_and_fit, print_report
-from plot_3d import save_surface_plot
+from least_squares import add_common_arguments, format_equation, load_and_fit, print_html, print_report
+from plot_3d import html_path, save_surface_plot
 
 
 def main(argv=None):
@@ -24,6 +24,7 @@ def main(argv=None):
     save_surface_plot(data, fit.predict, f"{equation}    R² = {fit.r_squared:.4f}", columns,
                       output, label="Least-squares plane")
     print_report(fit, equation, skipped, output)
+    print_html(html_path(output))
 
 
 if __name__ == "__main__":

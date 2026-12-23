@@ -13,8 +13,8 @@ import argparse
 import numpy as np
 
 from least_squares import (add_common_arguments, fit_linear, format_equation, load_and_fit,
-                           print_count, print_fit, print_image)
-from plot_3d import save_line_plot
+                           print_count, print_fit, print_html, print_image)
+from plot_3d import html_path, save_line_plot
 
 
 def fit_line_3d(data):
@@ -47,6 +47,7 @@ def main(argv=None):
     print_fit(fit_y, equation_y, "ab")
     print_fit(fit_z, equation_z, "cd")
     print_image(output)
+    print_html(html_path(output))
 
 
 if __name__ == "__main__":

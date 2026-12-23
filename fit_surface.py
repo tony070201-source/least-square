@@ -12,8 +12,8 @@ import argparse
 import numpy as np
 
 from least_squares import (add_common_arguments, fit_linear, format_equation, load_and_fit,
-                           print_report)
-from plot_3d import save_surface_plot
+                           print_html, print_report)
+from plot_3d import html_path, save_surface_plot
 
 MAX_DEGREE = 4
 
@@ -71,6 +71,7 @@ def main(argv=None):
                       output, label="Least-squares surface")
     print_report(fit, equation, skipped, output,
                  names=[f"{name} 的系数" for name in names] + ["常数项"])
+    print_html(html_path(output))
 
 
 if __name__ == "__main__":
