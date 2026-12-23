@@ -171,6 +171,14 @@ window.addEventListener("load", () => {
   const markTrace = chart.data.length - 1;
   let selected = null;
 
+  // 窗口较窄时把三维图的镜头拉远一点，避免坐标轴的字被裁掉
+  const ratio = chart.clientWidth / chart.clientHeight;
+  if (chart.layout.scene && ratio < 1.1) {
+    const { x, y, z } = chart.layout.scene.camera.eye;
+    const far = 1.1 / ratio;
+    Plotly.relayout(chart, { "scene.camera.eye": { x: x * far, y: y * far, z: z * far } });
+  }
+
   function select(index) {
     if (index === selected) return;
     if (selected !== null) rows[selected].classList.remove("selected");
