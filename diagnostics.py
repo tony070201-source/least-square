@@ -5,6 +5,8 @@ from dataclasses import dataclass
 import numpy as np
 from scipy import stats
 
+from equations import p_text
+
 FEWEST_POINTS = 8
 
 
@@ -44,21 +46,21 @@ def check_residuals(fit, order, fitted):
     checks = []
     p = runs_test(fit.residuals[np.argsort(order, kind="stable")])
     if np.isfinite(p):
-        ok = p >= 0.05
+        ok = bool(p >= 0.05)
         text = "没有明显规律，模型的形状合适" if ok else "正负连成一片，可能模型不合适，或者相邻的点互相影响"
-        checks.append(Check("残差有没有规律", ok, f"{text}（游程检验 p = {p:.3f}）"))
+        checks.append(Check("残差有没有规律", ok, f"{text}（游程检验 {p_text(p)}）"))
 
     if np.ptp(fitted) > 0:
         p = stats.spearmanr(np.abs(standard[usable]), fitted[usable]).pvalue
-        ok = p >= 0.05
+        ok = bool(p >= 0.05)
         text = "各处的误差大小差不多" if ok else "误差随拟合值变大或变小，可以考虑加权拟合"
-        checks.append(Check("误差大小是否一致", ok, f"{text}（等级相关检验 p = {p:.3f}）"))
+        checks.append(Check("误差大小是否一致", ok, f"{text}（等级相关检验 {p_text(p)}）"))
 
     if usable.sum() <= 5000:
         p = stats.shapiro(standard[usable]).pvalue
-        ok = p >= 0.05
+        ok = bool(p >= 0.05)
         text = "看不出偏离正态分布" if ok else "不太像正态分布，置信区间可能不准"
-        checks.append(Check("误差是否服从正态分布", ok, f"{text}（Shapiro-Wilk 检验 p = {p:.3f}）"))
+        checks.append(Check("误差是否服从正态分布", ok, f"{text}（Shapiro-Wilk 检验 {p_text(p)}）"))
 
     far = int(np.sum(np.abs(standard[usable]) > 3))
     text = f"有 {far} 个点离拟合结果特别远（标准化残差超过 3）" if far else "没有特别离谱的点"

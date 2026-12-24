@@ -26,7 +26,8 @@ from scipy import stats
 from diagnostics import Check
 from distributions import (DISTRIBUTIONS, NAMES, binomial, chi_square_test, compare,
                            fit_distribution, ks_test, recommend)
-from least_squares import (add_common_arguments, format_p, friendly_errors, output_path,
+from equations import p_text
+from least_squares import (add_common_arguments, friendly_errors, output_path,
                            plot_fonts, read_columns, say, source_name)
 from plot_2d import scatter_trace, style_axes
 from report import (BLUE, ORANGE, Chart, checks_html, data_table, hover_text, html_table, number,
@@ -50,11 +51,11 @@ def goodness(x, fit):
         statistic, dof, p, groups = chi_square_test(x, fit)
         if dof <= 0:
             return Check(title, None, "分组太少，没法做卡方检验"), groups
-        method = f"卡方检验 χ² = {statistic:.3g}，自由度 {dof}，p = {p:.3f}"
+        method = f"卡方检验 χ² = {statistic:.3g}，自由度 {dof}，{p_text(p)}"
     else:
         distance, p = ks_test(x, fit)
         groups = []
-        method = f"KS 检验 D = {distance:.3g}，p = {p:.3f}"
+        method = f"KS 检验 D = {distance:.3g}，{p_text(p)}"
     text = "看不出明显的差别" if p >= 0.05 else "有明显的差别，这种分布可能不合适"
     return Check(title, bool(p >= 0.05), f"{text}（{method}）"), groups
 

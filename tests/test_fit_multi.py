@@ -76,3 +76,15 @@ def test_robust_line_3d(tmp_path, capsys):
     pd.DataFrame({"x": x, "y": y, "z": -x + 0.01 * np.sin(x)}).to_excel(path, index=False)
     fit_line_3d.main([str(path), "--robust"])
     assert "稳健拟合" in capsys.readouterr().out
+
+
+def test_every_warning_is_marked(tmp_path, capsys):
+    # 误差随 y 变大，而且不服从正态分布
+    x = np.linspace(1, 10, 200)
+    noise = np.random.default_rng(0).standard_t(2, 200) * x
+    path = tmp_path / "data.xlsx"
+    pd.DataFrame({"x": x, "y": 5 * x + noise}).to_excel(path, index=False)
+    command.main([str(path)])
+    out = capsys.readouterr().out
+    assert "! 误差大小是否一致" in out and "! 误差是否服从正态分布" in out
+    assert "p < 0.001" in out and "p = 0.000" not in out

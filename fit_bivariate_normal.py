@@ -21,7 +21,8 @@ from scipy import stats
 
 from diagnostics import Check
 from distributions import CONFIDENCE, DISTRIBUTIONS, HIGH, fit_distribution
-from least_squares import (add_common_arguments, format_equation, format_p, friendly_errors,
+from equations import p_text
+from least_squares import (add_common_arguments, format_equation, friendly_errors,
                            output_path, plot_fonts, read_columns, say, source_name)
 from fitting import fit_linear
 from plot_2d import scatter_trace, style_axes
@@ -176,7 +177,7 @@ def main(argv=None):
         ok = min(p_skewness, p_kurtosis) >= 0.025  # 做了两次检验，每次用一半的标准
         check = Check("数据和分布是否相符", ok, (
             "看不出明显的差别" if ok else "有明显的差别，二元正态分布可能不合适")
-            + f"（Mardia 检验：偏度 p = {p_skewness:.3f}，峰度 p = {p_kurtosis:.3f}）")
+            + f"（Mardia 检验：偏度 {p_text(p_skewness)}，峰度 {p_text(p_kurtosis)}）")
     else:
         check = Check("数据和分布是否相符", None, "数据点太少，至少要 20 个点才能检查")
 
@@ -186,7 +187,7 @@ def main(argv=None):
             for name, value, error, (low, high) in
             zip(names, fit.params, fit.errors, fit.intervals)]
     line = format_equation(fit_linear(points[:, :1], points[:, 1]), "y", ["x"])
-    related = f"ρ 是否为 0 的检验：p {format_p(fit.p_value) if fit.p_value < 0.001 else f'= {fit.p_value:.3f}'}，" \
+    related = f"ρ 是否为 0 的检验：{p_text(fit.p_value)}，" \
         + ("两个量确实相关" if fit.p_value < 0.05 else "看不出两个量相关")
     expected = f"已知 x 时，y 的平均值是 {line}，和最小二乘直线完全一样"
     output = output_path(args)
