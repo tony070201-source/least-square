@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from equations import signed
+from equations import p_text, signed
 from fitting import EQUAL, ROBUST, Weighting
 
 
@@ -124,10 +124,6 @@ def format_equation(fit, result, variables):
     return f"{text} {signed(fit.intercept)}"
 
 
-def format_p(p):
-    return "< 0.001" if p < 0.001 else f"{p:.3f}"
-
-
 def say(text):
     """中文 Windows 把输出存成文件时用 GBK 编码，写不出“²”这类上标，改写成 ^2。"""
     encoding = sys.stdout.encoding or "utf-8"
@@ -153,7 +149,7 @@ def print_section(section):
         extra = f"    {section.extra[0]} = {section.extra[1][i]}" if section.extra else ""
         line = (f"  {name} = {value:.4g} ± {error:.2g}"
                 f"    95% 置信区间 [{value - half:.4g}, {value + half:.4g}]")
-        say(line + (f"    p {_p_text(fit.p_values[i])}" if section.show_p else "") + extra)
+        say(line + (f"    {p_text(fit.p_values[i])}" if section.show_p else "") + extra)
     if fit.has_errors:
         say("  （± 后面是标准误差）")
     else:
@@ -164,11 +160,6 @@ def print_section(section):
         say(f"{name}：{value}")
     for check in section.checks:
         say(f"{'! ' if check.ok is False else '  '}{check.title}：{check.text}")
-
-
-def _p_text(p):
-    text = format_p(p)
-    return text if text.startswith("<") else f"= {text}"
 
 
 def print_report(data, sections, output, page):

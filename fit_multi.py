@@ -16,9 +16,10 @@ import plotly.graph_objects as go
 from scipy import stats
 
 from diagnostics import Check
+from equations import format_p
 from fitting import fit_linear
 from least_squares import (add_common_arguments, add_weight_arguments, choose_weighting,
-                           format_equation, format_p, friendly_errors, load_data, output_path,
+                           format_equation, friendly_errors, load_data, output_path,
                            plot_fonts)
 from plot_2d import scatter_trace, style_axes
 from report import BLUE, ORANGE, Chart, hover_text
