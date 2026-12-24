@@ -1,54 +1,24 @@
-"""直线、平面和曲线拟合共用的部分：读取 Excel、最小二乘计算、打印结果。"""
+"""各个程序共用的部分：读取 Excel、命令行参数、打印结果。"""
 
+import functools
 import sys
+from dataclasses import dataclass
 from pathlib import Path
-from typing import NamedTuple
 
 import numpy as np
 import pandas as pd
-from scipy import stats
 
-CONFIDENCE = 0.95
-
-
-def t_value(dof):
-    """把标准误差换算成 95% 置信区间半宽的倍数（t 分布）。"""
-    return float(stats.t.ppf((1 + CONFIDENCE) / 2, dof)) if dof > 0 else float("nan")
+from curves import signed
+from fitting import EQUAL, ROBUST, Weighting
 
 
-class LinearFit(NamedTuple):
-    """y = slopes[0]*x1 + slopes[1]*x2 + ... + intercept 的拟合结果。"""
-
-    slopes: np.ndarray
-    intercept: float
-    slope_errors: np.ndarray  # 各斜率的标准误差
-    intercept_error: float  # 截距的标准误差
-    residual_std: float  # 残差标准差 s
-    r_squared: float
-    dof: int  # 自由度 = 数据点数 - 参数个数
-    x_mean: np.ndarray
-    slope_cov: np.ndarray  # 斜率的协方差矩阵
-
-    @property
-    def t_value(self):
-        return t_value(self.dof)
-
-    @property
-    def params(self):
-        return np.array([*self.slopes, self.intercept])
-
-    @property
-    def errors(self):
-        return np.array([*self.slope_errors, self.intercept_error])
-
-    def predict(self, x):
-        return np.asarray(x, dtype=float) @ self.slopes + self.intercept
-
-    def mean_error(self, x):
-        """拟合值在 x 处的标准误差，用来画置信带。"""
-        d = np.asarray(x, dtype=float) - self.x_mean
-        n = self.dof + len(self.slopes) + 1
-        return np.sqrt(self.residual_std**2 / n + np.sum((d @ self.slope_cov) * d, axis=1))
+@dataclass(frozen=True)
+class Data:
+    values: np.ndarray  # 每行一个数据点
+    columns: list
+    skipped: int
+    y_errors: np.ndarray | None = None  # 因变量的测量误差
+    y_errors_name: str = ""
 
 
 def read_columns(path, names, sheet=0):
@@ -75,58 +45,64 @@ def read_columns(path, names, sheet=0):
     return data[valid], [str(col) for col in columns], int((~valid).sum())
 
 
-def fit_linear(x, y):
-    """求使误差平方和最小的斜率和截距，并估计它们的不确定度。
-
-    x 每行一个数据点、每列一个自变量。不确定度假设误差只在 y 上，
-    各点误差互相独立、大小相近，并且大致服从正态分布。
-    """
-    x = np.asarray(x, dtype=float)
-    y = np.asarray(y, dtype=float)
-    n, k = x.shape
-    if y.shape != (n,):
-        raise ValueError("自变量和因变量的数据个数必须相同")
-    if n < k + 1:
-        raise ValueError(f"至少需要 {k + 1} 个有效的数据点")
-
-    x_mean = x.mean(axis=0)
-    dx = x - x_mean
-    dy = y - y.mean()
-    # 先把各列缩放到相近大小，避免单位差别太大影响计算精度
-    scale = np.linalg.norm(dx, axis=0)
-    if np.any(np.ptp(x, axis=0) == 0) or np.linalg.matrix_rank(dx / scale) < k:
-        if k == 1:
-            raise ValueError("所有 x 都相同，无法拟合直线")
-        if k == 2:
-            raise ValueError("数据点的 x、y 都在同一条直线上，无法确定平面")
-        raise ValueError("这些数据无法确定全部参数，请降低次数")
-    inverse = np.linalg.pinv(dx / scale) / scale[:, None]
-    slopes = inverse @ dy
-    intercept = y.mean() - x_mean @ slopes
-
-    residual = np.sum((dy - dx @ slopes) ** 2)
-    total = np.sum(dy**2)
-    dof = n - k - 1
-    # 点数刚好等于参数个数时，没有多余的数据来估计误差
-    variance = residual / dof if dof > 0 else float("nan")
-    slope_cov = variance * (inverse @ inverse.T)
-    return LinearFit(
-        slopes=slopes,
-        intercept=float(intercept),
-        slope_errors=np.sqrt(np.diag(slope_cov)),
-        intercept_error=float(np.sqrt(variance / n + x_mean @ slope_cov @ x_mean)),
-        residual_std=float(np.sqrt(variance)),
-        # 因变量全部相同时 R² 没有定义
-        r_squared=float(1 - residual / total) if total > 0 else float("nan"),
-        dof=dof,
-        x_mean=x_mean,
-        slope_cov=slope_cov,
-    )
+def friendly_errors(main):
+    """数据或文件有问题时，打印一句能看懂的话，而不是一长串报错。"""
+    @functools.wraps(main)
+    def wrapper(argv=None):
+        try:
+            main(argv)
+        except (OSError, ValueError) as error:
+            sys.exit(f"错误：{error}")
+    return wrapper
 
 
-def signed(value):
-    """写成方程中间的一项，比如 "+ 3" 或 "- 3"。"""
-    return f"{'-' if value < 0 else '+'} {abs(value):.4g}"
+def add_common_arguments(parser, columns):
+    """columns 是 (参数名, 说明) 的列表，比如 ("x", "默认第一列")。"""
+    parser.add_argument("excel", type=Path, help="Excel 文件（.xlsx）")
+    for name, note in columns:
+        parser.add_argument(f"--{name}", help=f"{name} 的列名，{note}")
+    parser.add_argument("--sheet", default=0, help="工作表名称，默认第一个")
+    parser.add_argument("--output", type=Path, help="图片路径，默认是 <Excel 文件名>_fit.png")
+
+
+def add_weight_arguments(parser, target="y", robust=True, half_life=False):
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--yerr", metavar="列名",
+                       help=f"{target} 的测量误差（±）在哪一列，误差小的点占的比重更大")
+    if robust:
+        group.add_argument("--robust", action="store_true",
+                           help="稳健拟合：自动降低离谱的点的影响")
+    if half_life:
+        group.add_argument("--half-life", type=float, metavar="数值",
+                           help="时间衰减加权：x 每往前这么多，权重减半，越新的数据越重要")
+
+
+def load_data(args, names):
+    yerr = getattr(args, "yerr", None)
+    values, columns, skipped = read_columns(args.excel, [*names, *([yerr] if yerr else [])],
+                                            args.sheet)
+    if not yerr:
+        return Data(values, columns, skipped)
+    return Data(values[:, :-1], columns[:-1], skipped, values[:, -1], columns[-1])
+
+
+def choose_weighting(args, data):
+    if data.y_errors is not None:
+        return Weighting.from_errors(data.y_errors)
+    if getattr(args, "robust", False):
+        return ROBUST
+    if getattr(args, "half_life", None) is not None:
+        return Weighting.from_half_life(data.values[:, 0], args.half_life)
+    return EQUAL
+
+
+def output_path(args):
+    return args.output or args.excel.with_name(f"{args.excel.stem}_fit.png")
+
+
+def source_name(args):
+    """网页标题：文件名，指定了工作表时加上工作表名。"""
+    return args.excel.name + (f" · {args.sheet}" if args.sheet else "")
 
 
 def format_equation(fit, result, variables):
@@ -136,7 +112,11 @@ def format_equation(fit, result, variables):
     return f"{text} {signed(fit.intercept)}"
 
 
-def _print_safely(text):
+def format_p(p):
+    return "< 0.001" if p < 0.001 else f"{p:.3f}"
+
+
+def say(text):
     """中文 Windows 把输出存成文件时用 GBK 编码，写不出“²”这类上标，改写成 ^2。"""
     encoding = sys.stdout.encoding or "utf-8"
     try:
@@ -148,41 +128,43 @@ def _print_safely(text):
     print(text)
 
 
-def print_count(fit, skipped):
-    count = fit.dof + len(fit.params)
-    _print_safely(f"数据点：{count} 个" + (f"（跳过 {skipped} 行无效数据）" if skipped else ""))
-
-
-def print_fit(fit, equation, names="abcdefg"):
-    """打印方程、各参数的不确定度和 R²。"""
-    _print_safely(f"方程：  {equation}")
-    for name, value, error in zip(names, fit.params, fit.errors):
-        if fit.dof > 0:
-            half = fit.t_value * error
-            _print_safely(f"  {name} = {value:.4g} ± {error:.2g}"
-                          f"    95% 置信区间 [{value - half:.4g}, {value + half:.4g}]")
-        else:
-            _print_safely(f"  {name} = {value:.4g}")
-    if fit.dof > 0:
-        _print_safely("  （± 后面是标准误差）")
-        _print_safely(f"残差标准差：{fit.residual_std:.4g}")
+def print_section(section):
+    """打印方程、各参数的不确定度、R² 和残差检查。"""
+    fit = section.fit
+    say(f"方程：  {section.equation}")
+    for i, name in enumerate(section.names[:len(fit.params)]):
+        value, error = fit.params[i], fit.errors[i]
+        if not fit.has_errors:
+            say(f"  {name} = {value:.4g}")
+            continue
+        half = fit.quantile * error
+        line = (f"  {name} = {value:.4g} ± {error:.2g}"
+                f"    95% 置信区间 [{value - half:.4g}, {value + half:.4g}]")
+        say(line + (f"    p {_p_text(fit.p_values[i])}" if section.show_p else ""))
+    if fit.has_errors:
+        say("  （± 后面是标准误差）")
     else:
-        _print_safely("  数据点太少，无法估计不确定度")
-    _print_safely(f"R²：    {fit.r_squared:.4f}")
+        say("  数据点太少，无法估计不确定度")
+    for name, value, error in section.derived:
+        say(f"  {name} = {value:.4g} ± {error:.2g}")
+    for name, value in section.statistics:
+        say(f"{name}：{value}")
+    for check in section.checks:
+        say(f"{'! ' if check.ok is False else '  '}{check.title}：{check.text}")
 
 
-def print_image(output):
-    _print_safely(f"图片：  {output}")
+def _p_text(p):
+    text = format_p(p)
+    return text if text.startswith("<") else f"= {text}"
 
 
-def print_page(path):
-    _print_safely(f"网页：  {path}（双击打开，左边看数字，右边看图）")
-
-
-def print_report(fit, equation, skipped, output, names="abcdefg"):
-    print_count(fit, skipped)
-    print_fit(fit, equation, names)
-    print_image(output)
+def print_report(data, sections, output, page):
+    count = len(data.values)
+    say(f"数据点：{count} 个" + (f"（跳过 {data.skipped} 行无效数据）" if data.skipped else ""))
+    for section in sections:
+        print_section(section)
+    say(f"图片：  {output}")
+    say(f"网页：  {page}（双击打开，左边看数字，右边看图）")
 
 
 def plot_fonts():
@@ -193,30 +175,3 @@ def plot_fonts():
     chinese = ["Microsoft YaHei", "SimHei", "PingFang SC", "Hiragino Sans GB",
                "Noto Sans CJK SC", "WenQuanYi Zen Hei"]
     return ["DejaVu Sans"] + [name for name in chinese if name in installed]
-
-
-def add_common_arguments(parser):
-    parser.add_argument("excel", type=Path, help="Excel 文件（.xlsx）")
-    parser.add_argument("--sheet", default=0, help="工作表名称，默认第一个")
-    parser.add_argument("--output", type=Path, help="图片路径，默认是 <Excel 文件名>_fit.png")
-
-
-def fit_last_column(data):
-    """最后一列是因变量，前面各列是自变量。"""
-    return fit_linear(data[:, :-1], data[:, -1])
-
-
-def source_name(args):
-    """网页标题：文件名，指定了工作表时加上工作表名。"""
-    return args.excel.name + (f" · {args.sheet}" if args.sheet else "")
-
-
-def load_and_fit(args, names, fit_function=fit_last_column):
-    """读取数据并拟合。出错时打印原因并退出。"""
-    try:
-        data, columns, skipped = read_columns(args.excel, names, args.sheet)
-        fit = fit_function(data)
-    except (OSError, ValueError) as error:
-        sys.exit(f"错误：{error}")
-    output = args.output or args.excel.with_name(f"{args.excel.stem}_fit.png")
-    return data, columns, skipped, fit, output

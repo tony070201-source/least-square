@@ -4,3 +4,4 @@ __pycache__/
 *_fit.png
 *_fit.html
 ~$*.xlsx
+*_fit_residuals.png

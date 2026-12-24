@@ -7,30 +7,31 @@
 
 import argparse
 
-from least_squares import (add_common_arguments, format_equation, load_and_fit, print_page,
-                           print_report, source_name)
+from fitting import fit_linear
+from least_squares import (add_common_arguments, add_weight_arguments, choose_weighting,
+                           format_equation, friendly_errors, load_data, output_path)
 from plot_3d import save_surface_plot
-from report import Section, report_path, save_report
+from results import finish, make_section
 
 
+@friendly_errors
 def main(argv=None):
     parser = argparse.ArgumentParser(description="从 Excel 读取数据并用最小二乘法拟合平面")
-    add_common_arguments(parser)
-    parser.add_argument("--x", help="x 的列名，默认第一列")
-    parser.add_argument("--y", help="y 的列名，默认第二列")
-    parser.add_argument("--z", help="z 的列名，默认第三列")
+    add_common_arguments(parser, [("x", "默认第一列"), ("y", "默认第二列"), ("z", "默认第三列")])
+    add_weight_arguments(parser, target="z")
     args = parser.parse_args(argv)
 
-    data, columns, skipped, fit, output = load_and_fit(args, [args.x, args.y, args.z])
+    data = load_data(args, [args.x, args.y, args.z])
+    z = data.values[:, 2]
+    fit = fit_linear(data.values[:, :2], z, choose_weighting(args, data))
     equation = format_equation(fit, "z", ["x", "y"])
-    figure = save_surface_plot(
-        data, fit.predict, f"{equation}    R² = {fit.r_squared:.4f}", columns, output,
+    output = output_path(args)
+    chart = save_surface_plot(
+        data.values, fit.predict, f"{equation}    R² = {fit.r_squared:.4f}", data.columns, output,
         label="Least-squares plane", name="拟合平面",
     )
-    save_report(output, source_name(args), figure, data, columns, skipped,
-                [Section(equation, "abc", fit, 2, fit.predict(data[:, :2]))])
-    print_report(fit, equation, skipped, output)
-    print_page(report_path(output))
+    section = make_section(equation, "abc", fit, data.columns[2], z - fit.residuals, show_p=True)
+    finish(args, output, data, [section], [chart])
 
 
 if __name__ == "__main__":

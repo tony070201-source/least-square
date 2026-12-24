@@ -9,7 +9,8 @@ from scipy import stats
 sys.path.insert(0, str(Path(__file__).parents[1]))
 import fit_line
 import fit_plane
-from least_squares import fit_linear, format_equation, read_columns
+from fitting import ROBUST, Weighting, fit_linear
+from least_squares import format_equation, read_columns
 
 
 def noisy_plane(n=60):
@@ -35,11 +36,11 @@ def test_line_matches_scipy():
     expected = stats.linregress(x, y)
     assert fit.slopes[0] == pytest.approx(expected.slope)
     assert fit.intercept == pytest.approx(expected.intercept)
-    assert fit.slope_errors[0] == pytest.approx(expected.stderr)
-    assert fit.intercept_error == pytest.approx(expected.intercept_stderr)
+    assert fit.errors[0] == pytest.approx(expected.stderr)
+    assert fit.errors[1] == pytest.approx(expected.intercept_stderr)
     assert fit.r_squared == pytest.approx(expected.rvalue**2)
     # x = 0 处拟合值的误差就是截距的误差
-    assert fit.mean_error([[0]])[0] == pytest.approx(fit.intercept_error)
+    assert fit.mean_error([[0]])[0] == pytest.approx(fit.errors[1])
 
 
 def test_plane_matches_textbook_formula():
@@ -50,8 +51,8 @@ def test_plane_matches_textbook_formula():
     coef = inverse @ design.T @ z
     variance = np.sum((z - design @ coef) ** 2) / (len(z) - 3)
     errors = np.sqrt(variance * np.diag(inverse))
-    assert [*fit.slopes, fit.intercept] == pytest.approx(coef, rel=1e-6)
-    assert [*fit.slope_errors, fit.intercept_error] == pytest.approx(errors, rel=1e-6)
+    assert fit.params == pytest.approx(coef, rel=1e-6)
+    assert fit.errors == pytest.approx(errors, rel=1e-6)
 
 
 def test_confidence_interval_covers_true_value_about_95_percent():
@@ -60,14 +61,14 @@ def test_confidence_interval_covers_true_value_about_95_percent():
     hits = 0
     for _ in range(1000):
         fit = fit_linear(x, x @ [2, -1] + 3 + rng.normal(0, 1, 8))
-        hits += abs(fit.slopes[0] - 2) < fit.t_value * fit.slope_errors[0]
+        hits += abs(fit.slopes[0] - 2) < fit.quantile * fit.errors[0]
     assert 0.93 < hits / 1000 < 0.97
 
 
 def test_no_uncertainty_without_spare_points():
     fit = fit_linear([[0], [1]], [1, 3])
     assert fit.slopes[0] == pytest.approx(2)
-    assert np.isnan(fit.slope_errors[0]) and np.isnan(fit.t_value)
+    assert np.isnan(fit.errors[0]) and np.isnan(fit.quantile)
 
 
 @pytest.mark.parametrize("x, y", [

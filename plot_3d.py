@@ -7,8 +7,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 import plotly.graph_objects as go
 
-from least_squares import fit_linear, plot_fonts
-from report import BLUE, DATA_NAME, ORANGE, hover_text
+from fitting import fit_linear
+from least_squares import plot_fonts
+from report import BLUE, DATA_NAME, ORANGE, Chart, hover_text
 
 MANY_POINTS = 150
 
@@ -61,7 +62,7 @@ def _interactive(shape, data, fitted, columns, azimuth):
         "camera": {"eye": {"x": 2.0 * np.cos(angle), "y": 2.0 * np.sin(angle), "z": 0.9},
                    "center": {"x": 0, "y": 0, "z": -0.15}},
     })
-    return fig
+    return Chart("拟合图", fig, data)
 
 
 def _new_axes():
@@ -70,7 +71,10 @@ def _new_axes():
 
 
 def save_surface_plot(data, predict, title, columns, path, label, name):
-    """画出数据点和平面或曲面，label 和 name 是图片和网页里的图例。predict 由每行一个 (x, y) 的数组算出 z。"""
+    """画出数据点和平面或曲面，label 和 name 是图片和网页里的图例。
+
+    predict 由每行一个 (x, y) 的数组算出 z。
+    """
     x, y, z = data.T
     grid_x, grid_y = np.meshgrid(np.linspace(x.min(), x.max(), 40),
                                  np.linspace(y.min(), y.max(), 40))
