@@ -10,7 +10,7 @@ import fit_line_3d
 import fit_plane
 import fit_surface as surfaces
 from fit_surface import fit_surface, surface_terms, term_name, term_values
-from least_squares import fit_linear
+from fitting import fit_linear
 
 RNG = np.random.default_rng(0)
 X, Y = RNG.uniform(0, 10, (2, 80))

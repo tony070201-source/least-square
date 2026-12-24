@@ -22,7 +22,7 @@ def run(module, tmp_path, table):
     module.main([str(path)])
     html = (tmp_path / "data_fit.html").read_text(encoding="utf-8")
     # 画图的代码有几 MB，检查文字时先去掉
-    return html, html[:html.index('<div id="plot">')]
+    return html, html[html.index('<main'):html.index('<div id="plot">')]
 
 
 @pytest.mark.parametrize("module, columns, equations", [
