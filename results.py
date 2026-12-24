@@ -10,25 +10,27 @@ from report import Section, report_path, save_report
 WEIGHTING_NAMES = {
     "equal": "",
     "errors": "按测量误差加权",
+    "orthogonal": "正交距离回归（x 和 y 都有误差）",
     "decay": "按时间衰减加权",
     "robust": "稳健拟合（Huber）",
 }
 
 
 def make_section(equation, names, fit, target, fitted, order=None, derived=(), show_p=False,
-                 statistics=()):
+                 statistics=(), extra=(), checks=()):
     """order 是残差按什么排序，二维拟合用 x，默认用拟合值。"""
     basic = [("R²", f"{fit.r_squared:.4f}")]
     if np.isfinite(fit.residual_std):
         basic.append(("残差标准差", f"{fit.residual_std:.4g}"))
     if fit.weighting == "errors" and fit.dof > 0:
         basic.append(("χ²/自由度", f"{fit.chi2_reduced:.3g}"))
-    if WEIGHTING_NAMES[fit.weighting]:
-        basic.append(("方法", WEIGHTING_NAMES[fit.weighting]))
+    method = WEIGHTING_NAMES["orthogonal" if fit.orthogonal else fit.weighting]
+    if method:
+        basic.append(("方法", method))
     return Section(
         equation=equation, names=list(names), fit=fit, target=target, fitted=fitted,
-        statistics=[*basic, *statistics], derived=list(derived), show_p=show_p,
-        checks=check_residuals(fit, fitted if order is None else order, fitted),
+        statistics=[*basic, *statistics], extra=extra, derived=list(derived), show_p=show_p,
+        checks=[*check_residuals(fit, fitted if order is None else order, fitted), *checks],
     )
 
 

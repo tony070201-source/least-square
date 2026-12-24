@@ -36,7 +36,7 @@ def save_fit_plot(data, fit, equation, path, label="Least-squares line", name="æ
     x, y = data.values.T
     line_x = line_grid(x)
     line_y = fit.predict(line_x[:, None])
-    bars = None if data.y_errors is None else data.y_errors
+    bars, x_bars = data.y_errors, data.x_errors
 
     interactive = go.Figure()
     with plt.rc_context({"font.family": plot_fonts()}):
@@ -53,7 +53,7 @@ def save_fit_plot(data, fit, equation, path, label="Least-squares line", name="æ
             ))
         ax.plot(line_x, line_y, color=ORANGE, linewidth=2, label=label)
         if bars is not None:
-            ax.errorbar(x, y, yerr=bars, fmt="none", ecolor="#666666", elinewidth=1,
+            ax.errorbar(x, y, yerr=bars, xerr=x_bars, fmt="none", ecolor="#666666", elinewidth=1,
                         capsize=3, zorder=2.5)
         ax.scatter(x, y, s=64, color=BLUE, edgecolor="white", linewidth=1.5, zorder=3,
                    label="Data")
@@ -67,8 +67,10 @@ def save_fit_plot(data, fit, equation, path, label="Least-squares line", name="æ
         x=line_x, y=line_y, mode="lines", name=name, line={"color": ORANGE, "width": 3},
         hovertemplate="x: %{x:.4g}<br>y: %{y:.4g}<extra></extra>",
     ))
-    extra = {} if bars is None else {
-        "error_y": {"type": "data", "array": bars, "color": "#666666", "thickness": 1}}
+    extra = {
+        name: {"type": "data", "array": array, "color": "#666666", "thickness": 1}
+        for name, array in (("error_y", bars), ("error_x", x_bars)) if array is not None
+    }
     interactive.add_trace(scatter_trace(x, y, hover_text(data.columns), **extra))
     interactive.update_layout(xaxis_title=data.columns[0], yaxis_title=data.columns[1],
                               dragmode="pan")

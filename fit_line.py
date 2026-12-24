@@ -4,6 +4,7 @@
     python fit_line.py examples/line_2d.xlsx
     python fit_line.py 数据.xlsx --x 温度 --y 长度 --sheet Sheet1
     python fit_line.py 数据.xlsx --yerr 误差       按每个点的测量误差加权
+    python fit_line.py 数据.xlsx --xerr x误差 --yerr y误差    x 和 y 都有误差
     python fit_line.py 数据.xlsx --robust          数据里有离谱的点
     python fit_line.py 数据.xlsx --half-life 10    越新的数据越重要
 """
@@ -21,7 +22,7 @@ from results import finish, make_section
 def main(argv=None):
     parser = argparse.ArgumentParser(description="从 Excel 读取数据并用最小二乘法拟合直线")
     add_common_arguments(parser, [("x", "默认第一列"), ("y", "默认第二列")])
-    add_weight_arguments(parser, half_life=True)
+    add_weight_arguments(parser, half_life=True, x_errors=True)
     args = parser.parse_args(argv)
 
     data = load_data(args, [args.x, args.y])

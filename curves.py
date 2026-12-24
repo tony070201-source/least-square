@@ -5,6 +5,7 @@ from typing import Callable
 
 import numpy as np
 
+from equations import signed
 from fitting import EQUAL, fit_general, solve_nonlinear
 
 MAX_DEGREE = 6
@@ -199,7 +200,7 @@ def prepare_curve(x, y, model="poly", degree=2, weighting=EQUAL):
     scale = np.abs(t - center).max() or 1.0
 
     def to_u(values):
-        return (transform(np.ravel(values).astype(float)) - center) / scale
+        return (transform(np.ravel(values) * 1.0) - center) / scale
 
     if model in ("poly", "log"):
         parts = _polynomial(to_u, x, y, count, center, scale)
@@ -285,11 +286,6 @@ def _nonlinear(curve, to_u, x, y, center, scale):
         return curve.to_params(inner[:linear_count], inner[linear_count:], center, scale)
 
     return solve, evaluate, jacobian, to_params
-
-
-def signed(value):
-    """写成方程中间的一项，比如 "+ 3" 或 "- 3"。"""
-    return f"{'-' if value < 0 else '+'} {abs(value):.4g}"
 
 
 def format_curve(params, model):
