@@ -27,6 +27,7 @@ class Section:
     derived: list = field(default_factory=list)  # [(名称, 数值, 标准误差)]
     checks: list = field(default_factory=list)
     show_p: bool = False  # 是否显示“参数是否为 0”的 p 值
+    extra: tuple = ()  # 参数表多加的一列：(列名, 每个参数的文字)
 
 
 @dataclass
@@ -77,6 +78,7 @@ def checks_html(checks):
 def section_html(section):
     fit = section.fit
     header = ["参数", "数值", "标准误差", "95% 置信区间"] + (["p 值"] if section.show_p else [])
+    header += list(section.extra[:1])
     rows = []
     for i, name in enumerate(section.names[:len(fit.params)]):
         value, error = fit.params[i], fit.errors[i]
@@ -86,6 +88,8 @@ def section_html(section):
         if section.show_p:
             p = fit.p_values[i]
             row.append("< 0.001" if p < 0.001 else number(p, ".3f"))
+        if section.extra:
+            row.append(section.extra[1][i])
         rows.append(row)
     table = html_table(header, rows)
     if section.derived:
@@ -107,10 +111,11 @@ def _data_html(data, sections, robust):
     values = [*data.values.T]
     # 原始数据多保留几位，算出来的数四位就够
     specs = [".10g"] * len(values)
-    if data.y_errors is not None:
-        header.append(data.y_errors_name)
-        values.append(data.y_errors)
-        specs.append(".10g")
+    for name, errors in ((data.x_errors_name, data.x_errors), (data.y_errors_name, data.y_errors)):
+        if errors is not None:
+            header.append(name)
+            values.append(errors)
+            specs.append(".10g")
     for section in sections:
         suffix = f"：{section.target}" if len(sections) > 1 else ""
         header += [f"拟合值{suffix}", f"残差{suffix}"]

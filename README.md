@@ -17,6 +17,8 @@ pip install -r requirements.txt
 | **曲线 / 曲面** | `fit_curve.py` | `fit_surface.py` |
 | **不知道选哪种** | `compare_models.py` | |
 
+自变量更多时用 `fit_multi.py`（多元线性回归）。
+
 拿到一份二维数据，不确定该用哪种曲线时，先让程序自动比较：
 
 ```
@@ -63,6 +65,22 @@ python fit_curve.py examples/curve_shapes.xlsx --sheet 高斯峰 --model gauss
 python fit_curve.py examples/curve_shapes.xlsx --sheet S形 --model logistic
 ```
 
+也可以自己输入公式，比如老师给的公式：
+
+```
+python fit_curve.py 数据.xlsx --formula "a*exp(-b*x) + c"
+python fit_curve.py 数据.xlsx --formula "a*x/(b+x)" --start a=5,b=1
+```
+
+公式里 `x` 是自变量，其他字母都是要拟合的参数（`e` 和 `pi` 除外，它们是常数）。乘号要写出来，乘方写成 `x^2`，可以用 `exp`、`ln`、`log10`、`sqrt`、`sin`、`cos`、`tan`、`abs` 等函数，`log` 也表示自然对数。程序会自动寻找合适的起点；结果不理想时，用 `--start` 给每个参数一个大概的值。
+
+多元线性回归 y = b₁x₁ + b₂x₂ + … + 截距，默认最后一列是 y，其他列都是 x：
+
+```
+python fit_multi.py examples/multi.xlsx
+python fit_multi.py 数据.xlsx --y 房价 --x 面积 房龄 楼层
+```
+
 三维数据拟合空间直线 y = ax + b、z = cx + d：
 
 ```
@@ -89,16 +107,18 @@ python fit_plane.py 数据.xlsx --x 温度 --y 压力 --z 体积
 
 ## 让一些点更重要
 
-默认所有点一样重要。下面三个选项每次用一个：
+默认所有点一样重要。下面几个选项每次用一种：
 
 | 选项 | 什么时候用 | 做法 |
 |---|---|---|
 | `--yerr 列名` | 每个点有自己的测量误差（±） | 权重是 1/误差²，图上画出误差棒 |
+| `--xerr 列名 --yerr 列名` | x 和 y 都有测量误差 | 正交距离回归。只用于 `fit_line.py` 和 `fit_curve.py` |
 | `--robust` | 有几个明显离谱的点 | 自动降低离谱的点的权重（Huber 方法） |
 | `--half-life 数值` | 越新的数据越重要（time decay） | x 每往前这么多，权重减半。只用于 `fit_line.py` 和 `fit_curve.py` |
 
 ```
 python fit_line.py 数据.xlsx --yerr 误差
+python fit_line.py examples/line_xy_errors.xlsx --xerr x误差 --yerr y误差
 python fit_line.py examples/calgary_airport.xlsx --sheet 逐年气温 --half-life 20
 ```
 
@@ -116,6 +136,8 @@ python fit_line.py examples/calgary_airport.xlsx --sheet 逐年气温 --half-lif
 | `surface_3d.xlsx` | z = 0.5x² − 0.4xy + 0.3y² + x + 2 | 1 |
 | `curve_poly.xlsx` | y = 0.5x² − 3x + 4 | 1 |
 | `curve_exp.xlsx` | y = 2·e^(0.3x) | 1 |
+| `multi.xlsx` | 房价 = 3·面积 − 2·房龄 + 1.5·楼层 + 40 | 12 |
+| `line_xy_errors.xlsx` | y = 1.8x + 3，x 和 y 都有误差 | 见表格 |
 | `compare.xlsx` | y = 70·e^(−x/14) + 22 | 1 |
 
 ## 真实数据：卡尔加里国际机场的气温和降水
@@ -162,6 +184,15 @@ R² 越接近 1，拟合结果和数据越吻合。但多项式次数越高，R�
 | 误差是否服从正态分布 | Shapiro-Wilk 检验、Q-Q 图 | 点少时置信区间要小心使用 |
 | 有没有离谱的点 | 标准化残差超过 3 | 检查原始记录，或用 `--robust` |
 
+x 也有误差时，只看 y 方向的误差会让斜率偏小。正交距离回归同时考虑两个方向，让 Σ(Δx²/σx² + Δy²/σy²) 最小。
+
+## 怎样看多元线性回归
+
+- **每个系数**：其他自变量不变时，这个自变量每增加 1，y 平均变化多少。p 值小于 0.05，一般认为它确实有影响。
+- **F 检验**：检验所有自变量合起来有没有用。
+- **调整后的 R²**：考虑了自变量的个数，加入没用的自变量不会变大。
+- **VIF**（方差膨胀因子）：自变量之间有多重复。超过 10 时，单个系数不可靠，可以去掉一个重复的自变量。
+
 ## 不确定度
 
 输出里的 `a = 2.04 ± 0.062`，± 后面是标准误差。
@@ -184,7 +215,7 @@ R² 越接近 1，拟合结果和数据越吻合。但多项式次数越高，R�
 - [x] 第五步：可以用鼠标转动的三维图
 - [x] 第六步：左边数字、右边交互图的网页
 - [x] 第七步：自动比较模型、残差检查、加权和稳健拟合，新增四种曲线
-- [ ] 第八步：x 和 y 都有误差的拟合、自己输入公式、多元线性回归
+- [x] 第八步：x 和 y 都有误差的拟合、自己输入公式、多元线性回归
 - [ ] 第九步：概率分布
 
 ## 测试

@@ -23,13 +23,16 @@ class Weighting:
 
     kind: str = "equal"
     weights: np.ndarray | None = None
+    x_errors: np.ndarray | None = None  # x 也有测量误差时才用
 
     @classmethod
-    def from_errors(cls, sigma):
+    def from_errors(cls, sigma, x_sigma=None):
         sigma = np.asarray(sigma, dtype=float)
-        if np.any(sigma <= 0):
+        if x_sigma is not None:
+            x_sigma = np.asarray(x_sigma, dtype=float)
+        if np.any(sigma <= 0) or (x_sigma is not None and np.any(x_sigma <= 0)):
             raise ValueError("测量误差必须都大于 0")
-        return cls("errors", 1 / sigma**2)
+        return cls("errors", 1 / sigma**2, x_sigma)
 
     @classmethod
     def from_half_life(cls, x, half_life):
@@ -53,8 +56,10 @@ class Fit:
     quantile: float  # 标准误差乘以它，就是 95% 置信区间的半宽
     weights: np.ndarray
     weighting: str
+    orthogonal: bool  # x 是否也有误差
     leverage: np.ndarray  # 每个点对拟合结果的影响力，0 到 1
     residuals: np.ndarray
+    scaled: np.ndarray  # 残差除以误差大小
     aicc: float
     function: Callable  # 由 x 算出拟合值
     gradient: Callable  # 拟合值对内部参数的导数
@@ -84,7 +89,7 @@ class Fit:
     @property
     def chi2_reduced(self):
         """χ²/自由度。测量误差估计得合适时接近 1。"""
-        return float(np.sum(self.weights * self.residuals**2) / self.dof)
+        return float(np.sum(self.scaled**2) / self.dof)
 
     @property
     def p_values(self):
@@ -96,13 +101,9 @@ class Fit:
     @property
     def standard_residuals(self):
         """标准化残差：大约 95% 的点应该在 -2 到 2 之间。"""
-        if self.weighting == "errors":
-            scaled = self.residuals * np.sqrt(self.weights)
-        else:
-            scaled = self.residuals / self.residual_std
         # 影响力接近 1 的点几乎决定了拟合结果，残差总是 0，不能说明问题
         room = np.where(self.leverage < 1 - 1e-9, 1 - self.leverage, np.nan)
-        return scaled / np.sqrt(room)
+        return self.scaled / np.sqrt(room)
 
     def predict(self, x):
         return self.function(x)
@@ -128,8 +129,18 @@ def fit_general(solve, evaluate, jacobian, to_params, x, y, weighting=EQUAL,
     if weighting.kind == "robust":
         inner, weights, scale = _solve_robust(solve, evaluate, x, y, inner)
 
+    at = x  # 在哪里求导数；x 有误差时是估计出的真实 x
+    if weighting.x_errors is not None:
+        inner, weights, at, scaled = _solve_orthogonal(
+            evaluate, jacobian, x, y, inner, weighting.x_errors, 1 / np.sqrt(weights))
+
     residuals = y - evaluate(x, inner)
-    estimate = _uncertainty(jacobian(x, inner), residuals, weights, weighting.kind, scale, singular)
+    estimate = _uncertainty(jacobian(at, inner), residuals, weights, weighting.kind, scale, singular)
+    if weighting.kind != "errors":
+        with np.errstate(divide="ignore", invalid="ignore"):  # 完全吻合时误差是 0
+            scaled = residuals / estimate["std"]
+    elif weighting.x_errors is None:
+        scaled = residuals * np.sqrt(weights)
     params, change = to_params(inner)
     # 稳健拟合的 R² 仍按所有点一样重要来算，离谱的点会让它变小
     r_weights = np.ones(n) if weighting.kind == "robust" else weights
@@ -146,9 +157,12 @@ def fit_general(solve, evaluate, jacobian, to_params, x, y, weighting=EQUAL,
         quantile=estimate["quantile"],
         weights=weights,
         weighting=weighting.kind,
+        orthogonal=weighting.x_errors is not None,
         leverage=estimate["leverage"],
         residuals=residuals,
-        aicc=_aicc(n, len(inner), unexplained, total, weighting.kind),
+        scaled=scaled,
+        aicc=_aicc(n, len(inner), np.sum(scaled**2) if weighting.kind == "errors" else unexplained,
+                   total, weighting.kind),
         function=lambda values: evaluate(values, inner),
         gradient=lambda values: jacobian(values, inner),
         inner_cov=estimate["cov"],
@@ -169,6 +183,60 @@ def _solve_robust(solve, evaluate, x, y, inner):
         if np.max(np.abs(fitted - previous)) < 1e-9 * spread:
             break
     return inner, weights, scale
+
+
+def _solve_orthogonal(evaluate, jacobian, x, y, inner, x_sigma, y_sigma):
+    """正交距离回归：x 和 y 都有误差，让 Σ(Δx²/σx² + Δy²/σy²) 最小。
+
+    给定参数后，先为每个点找出最可能的真实 x，再调整参数，如此反复。
+    返回 (参数, 等效权重, 真实 x 的估计值, 每个点到曲线的带符号距离)。
+    """
+    def slope(at, p):
+        return evaluate(at + 1e-30j, p).imag / 1e-30  # 复数步长求导
+
+    def closest(p):
+        shift = np.zeros(len(y))
+        cost = ((evaluate(x, p) - y) / y_sigma) ** 2
+        active = np.isfinite(cost)
+        for _ in range(100):
+            at = x + shift.reshape(x.shape)
+            steep = slope(at, p)
+            target = x_sigma**2 * steep * (y - evaluate(at, p) + steep * shift) / (
+                y_sigma**2 + x_sigma**2 * steep**2)
+            step = np.where(np.isfinite(target), target - shift, 0)
+            for _ in range(30):  # 走得太远、距离反而变大的点，把步子减半
+                trial = shift + step
+                new = ((evaluate(x + trial.reshape(x.shape), p) - y) / y_sigma) ** 2 \
+                    + (trial / x_sigma) ** 2
+                worse = active & ~(new <= cost * (1 + 1e-14) + 1e-300)
+                if not worse.any():
+                    break
+                step = np.where(worse, step / 2, step)
+            step = np.where(worse, 0, step)
+            shift = shift + step
+            cost = np.where(worse, cost, new)
+            if np.all(np.abs(step) <= 1e-11 * x_sigma):
+                break
+        at = x + shift.reshape(x.shape)
+        weights = 1 / (y_sigma**2 + (x_sigma * slope(at, p)) ** 2)
+        return at, weights, (y - evaluate(at, p)) / (y_sigma**2 * np.sqrt(weights))
+
+    def cost(p):
+        return -closest(p)[2]
+
+    def derivative(p):
+        at, weights, _ = closest(p)
+        return jacobian(at, p) * np.sqrt(weights)[:, None]
+
+    with np.errstate(all="ignore"):
+        try:
+            result = least_squares(cost, inner, jac=derivative, method="lm", x_scale="jac",
+                                   xtol=1e-12, ftol=1e-12, gtol=1e-12, max_nfev=500)
+        except (ValueError, np.linalg.LinAlgError):
+            result = None
+        if result is None or result.status <= 0:
+            raise ValueError("拟合没有收敛，请检查 x 和 y 的测量误差是否合理")
+        return result.x, *(closest(result.x)[i] for i in (1, 0, 2))
 
 
 def _uncertainty(jacobian, residuals, weights, kind, scale, singular):
@@ -277,8 +345,7 @@ def fit_linear(x, y, weighting=EQUAL):
         raise ValueError(singular)
 
     def design(values):
-        values = np.asarray(values, dtype=float)
-        return np.column_stack([(values - center) / scale, np.ones(len(values))])
+        return np.column_stack([(np.asarray(values) - center) / scale, np.ones(len(values))])
 
     matrix = design(x)
 

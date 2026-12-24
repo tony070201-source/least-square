@@ -12,28 +12,29 @@ import argparse
 
 import numpy as np
 
-from fitting import fit_linear
+from fitting import EQUAL, ROBUST, fit_linear
 from least_squares import (add_common_arguments, format_equation, friendly_errors, load_data,
                            output_path)
 from plot_3d import save_line_plot
 from results import finish, make_section
 
 
-def fit_line_3d(data):
+def fit_line_3d(data, weighting=EQUAL):
     """返回 (y 关于 x 的拟合, z 关于 x 的拟合)。"""
     x = data[:, :1]
-    return fit_linear(x, data[:, 1]), fit_linear(x, data[:, 2])
+    return fit_linear(x, data[:, 1], weighting), fit_linear(x, data[:, 2], weighting)
 
 
 @friendly_errors
 def main(argv=None):
     parser = argparse.ArgumentParser(description="从 Excel 读取数据并用最小二乘法拟合空间直线")
     add_common_arguments(parser, [("x", "默认第一列"), ("y", "默认第二列"), ("z", "默认第三列")])
+    parser.add_argument("--robust", action="store_true", help="稳健拟合：自动降低离谱的点的影响")
     args = parser.parse_args(argv)
 
     data = load_data(args, [args.x, args.y, args.z])
     x, y, z = data.values.T
-    fit_y, fit_z = fit_line_3d(data.values)
+    fit_y, fit_z = fit_line_3d(data.values, ROBUST if args.robust else EQUAL)
 
     def predict(x):
         return np.column_stack([x, fit_y.predict(x[:, None]), fit_z.predict(x[:, None])])

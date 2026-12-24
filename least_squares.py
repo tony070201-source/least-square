@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from curves import signed
+from equations import signed
 from fitting import EQUAL, ROBUST, Weighting
 
 
@@ -19,6 +19,8 @@ class Data:
     skipped: int
     y_errors: np.ndarray | None = None  # 因变量的测量误差
     y_errors_name: str = ""
+    x_errors: np.ndarray | None = None
+    x_errors_name: str = ""
 
 
 def read_columns(path, names, sheet=0):
@@ -41,6 +43,9 @@ def read_columns(path, names, sheet=0):
     data = np.column_stack(
         [pd.to_numeric(table[col], errors="coerce").to_numpy(dtype=float) for col in columns]
     )
+    for col, values in zip(columns, data.T):
+        if not np.isfinite(values).any():
+            raise ValueError(f"列“{col}”里没有数字")
     valid = np.isfinite(data).all(axis=1)
     return data[valid], [str(col) for col in columns], int((~valid).sum())
 
@@ -65,7 +70,11 @@ def add_common_arguments(parser, columns):
     parser.add_argument("--output", type=Path, help="图片路径，默认是 <Excel 文件名>_fit.png")
 
 
-def add_weight_arguments(parser, target="y", robust=True, half_life=False):
+def add_weight_arguments(parser, target="y", robust=True, half_life=False,
+                         x_errors=False):
+    if x_errors:
+        parser.add_argument("--xerr", metavar="列名",
+                            help="x 的测量误差（±）在哪一列，要和 --yerr 一起用")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--yerr", metavar="列名",
                        help=f"{target} 的测量误差（±）在哪一列，误差小的点占的比重更大")
@@ -78,17 +87,20 @@ def add_weight_arguments(parser, target="y", robust=True, half_life=False):
 
 
 def load_data(args, names):
-    yerr = getattr(args, "yerr", None)
-    values, columns, skipped = read_columns(args.excel, [*names, *([yerr] if yerr else [])],
-                                            args.sheet)
-    if not yerr:
-        return Data(values, columns, skipped)
-    return Data(values[:, :-1], columns[:-1], skipped, values[:, -1], columns[-1])
+    yerr, xerr = getattr(args, "yerr", None), getattr(args, "xerr", None)
+    if xerr and not yerr:
+        raise ValueError("--xerr 要和 --yerr 一起用")
+    extra = [name for name in (yerr, xerr) if name]
+    values, columns, skipped = read_columns(args.excel, [*names, *extra], args.sheet)
+    count = len(names)
+    errors = [item for i, name in enumerate(columns[count:], start=count)
+              for item in (values[:, i], name)]
+    return Data(values[:, :count], columns[:count], skipped, *errors)
 
 
 def choose_weighting(args, data):
     if data.y_errors is not None:
-        return Weighting.from_errors(data.y_errors)
+        return Weighting.from_errors(data.y_errors, data.x_errors)
     if getattr(args, "robust", False):
         return ROBUST
     if getattr(args, "half_life", None) is not None:
@@ -138,9 +150,10 @@ def print_section(section):
             say(f"  {name} = {value:.4g}")
             continue
         half = fit.quantile * error
+        extra = f"    {section.extra[0]} = {section.extra[1][i]}" if section.extra else ""
         line = (f"  {name} = {value:.4g} ± {error:.2g}"
                 f"    95% 置信区间 [{value - half:.4g}, {value + half:.4g}]")
-        say(line + (f"    p {_p_text(fit.p_values[i])}" if section.show_p else ""))
+        say(line + (f"    p {_p_text(fit.p_values[i])}" if section.show_p else "") + extra)
     if fit.has_errors:
         say("  （± 后面是标准误差）")
     else:
