@@ -1,6 +1,6 @@
 # least-square
 
-从 Excel 读取数据，用最小二乘法（least squares）做拟合。
+从 Excel 读取数据，用最小二乘法（least squares）做拟合，也可以拟合概率分布。
 
 ## 安装
 
@@ -17,7 +17,7 @@ pip install -r requirements.txt
 | **曲线 / 曲面** | `fit_curve.py` | `fit_surface.py` |
 | **不知道选哪种** | `compare_models.py` | |
 
-自变量更多时用 `fit_multi.py`（多元线性回归）。
+自变量更多时用 `fit_multi.py`（多元线性回归）。想知道数据服从哪种概率分布时，用 `fit_distribution.py`（一列数据）或 `fit_bivariate_normal.py`（两列数据），见“概率分布”一节。
 
 拿到一份二维数据，不确定该用哪种曲线时，先让程序自动比较：
 
@@ -105,6 +105,59 @@ python fit_line.py 数据.xlsx --x 温度 --y 长度 --sheet Sheet1
 python fit_plane.py 数据.xlsx --x 温度 --y 压力 --z 体积
 ```
 
+## 概率分布
+
+一列数据，自动比较常见的分布并推荐一种：
+
+```
+python fit_distribution.py examples/distributions.xlsx --sheet 身高
+python fit_distribution.py examples/distributions.xlsx --sheet 投篮 --trials 10
+python fit_distribution.py 数据.xlsx --column 成绩 --dist normal --between 60 80
+```
+
+- `--dist` 指定一种分布，不再自动比较。
+- `--trials` 是二项分布的试验次数 n，比如每次投 10 个球。只有 0 和 1 的数据会自动当作 n = 1。
+- `--between` 计算数值落在一个范围内的概率。
+
+| `--dist` | 分布 | 常见的例子 |
+|---|---|---|
+| `normal` | 正态分布 | 身高、测量误差、考试分数 |
+| `lognormal` | 对数正态分布 | 收入、房价 |
+| `exponential` | 指数分布 | 等待时间、放射性衰变（time decay） |
+| `gamma` | 伽马分布 | 等待几件事发生的总时间、降水量 |
+| `weibull` | 韦布尔分布 | 零件寿命、风速 |
+| `uniform` | 均匀分布 | 一个范围内每个值可能性相同 |
+| `t` | t 分布 | 比正态分布更容易出现极端值，比如股票收益 |
+| `beta` | 贝塔分布 | 0 到 1 之间的比例 |
+| `binomial` | 二项分布 | n 次试验里成功几次 |
+| `poisson` | 泊松分布 | 一小时来几个电话 |
+| `geometric` | 几何分布 | 第几次才成功 |
+| `nbinom` | 负二项分布 | 比泊松分布更分散的次数 |
+| `randint` | 离散均匀分布 | 掷骰子 |
+
+两列互相关联的数据，拟合二元正态分布，得到平均值、标准差和相关系数 ρ，并画出椭圆和可以转动的三维密度图：
+
+```
+python fit_bivariate_normal.py examples/distributions.xlsx --sheet 身高体重
+```
+
+### 为什么不用最小二乘法
+
+拟合分布时只有一列数据，没有“x 对应的 y”，所以用**最大似然法**（maximum likelihood）：找一组参数，让这份数据出现的可能性最大。
+
+两种方法有联系：如果误差服从大小相同的正态分布，最大似然法得到的直线就是最小二乘直线。
+
+正态分布的 σ 用的是最大似然估计，除以 n。描述统计里的标准差除以 n − 1，所以稍大一点。
+
+### 怎样判断分布合不合适
+
+- **AICc 排名**：和比较曲线时一样，拟合得越好越低，参数越多越高。
+- **KS 检验**（连续分布）：比较数据和分布的累积比例。参数是从同一份数据估计的，直接查表会让 p 值偏大，所以程序用反复抽样来计算 p 值。
+- **卡方检验**（离散分布）：比较每个取值的实际次数和期望次数，期望次数不到 5 的取值会合并。
+- **Q-Q 图**：点越贴近直线越像。
+
+p 值不小于 0.05 只表示看不出差别，不能证明数据就是这种分布。数据少时，几种分布常常都说得通。
+
 ## 让一些点更重要
 
 默认所有点一样重要。下面几个选项每次用一种：
@@ -138,6 +191,7 @@ python fit_line.py examples/calgary_airport.xlsx --sheet 逐年气温 --half-lif
 | `curve_exp.xlsx` | y = 2·e^(0.3x) | 1 |
 | `multi.xlsx` | 房价 = 3·面积 − 2·房龄 + 1.5·楼层 + 40 | 12 |
 | `line_xy_errors.xlsx` | y = 1.8x + 3，x 和 y 都有误差 | 见表格 |
+| `distributions.xlsx` | 各种概率分布，每个工作表一种 | |
 | `compare.xlsx` | y = 70·e^(−x/14) + 22 | 1 |
 
 ## 真实数据：卡尔加里国际机场的气温和降水
@@ -216,7 +270,7 @@ x 也有误差时，只看 y 方向的误差会让斜率偏小。正交距离回
 - [x] 第六步：左边数字、右边交互图的网页
 - [x] 第七步：自动比较模型、残差检查、加权和稳健拟合，新增四种曲线
 - [x] 第八步：x 和 y 都有误差的拟合、自己输入公式、多元线性回归
-- [ ] 第九步：概率分布
+- [x] 第九步：概率分布
 
 ## 测试
 
